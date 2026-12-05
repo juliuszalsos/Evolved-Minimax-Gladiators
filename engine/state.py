@@ -1,0 +1,116 @@
+"""Game state data structures.
+
+States are cheap to copy because Minimax clones them constantly.
+rules.py should never mutate a state in place; it should copy first.
+"""
+
+from dataclasses import dataclass, replace
+
+from . import constants as c
+from .constants import Archetype, ArchetypeStats
+
+
+@dataclass
+class Fighter:
+    archetype: Archetype
+    stats: ArchetypeStats      # the numbers this fighter was built from
+    hp: float
+    shield: float
+    stamina: float
+    position: int
+    turns_taken: int = 0       # used for the Rogue's every-3rd-turn bonus move
+
+    @classmethod
+    def create(
+        cls,
+        archetype: Archetype,
+        position: int,
+        stats: ArchetypeStats | None = None,
+    ) -> "Fighter":
+        """Build a fresh fighter at full resources.
+
+        Pass `stats` to override the baseline (e.g. a GA chromosome).
+        """
+        stats = stats or c.BASE_ARCHETYPE_STATS[archetype]
+        return cls(
+            archetype=archetype,
+            stats=stats,
+            hp=stats.max_hp,
+            shield=stats.start_shield,
+            stamina=stats.max_stamina,
+            position=position,
+        )
+
+    @property
+    def max_hp(self) -> int:
+        return self.stats.max_hp
+
+    @property
+    def max_shield(self) -> int:
+        # Shield regeneration (Paladin sleep) is capped at the starting value.
+        return self.stats.start_shield
+
+    @property
+    def max_stamina(self) -> int:
+        return self.stats.max_stamina
+
+    @property
+    def is_dead(self) -> bool:
+        return self.hp <= 0
+
+    def copy(self) -> "Fighter":
+        # stats is frozen/immutable, so sharing the reference is safe.
+        return replace(self)
+
+
+@dataclass
+class GameState:
+    fighters: tuple[Fighter, Fighter]
+    current_player: int = 0    # index into fighters; 0 moves first
+    turn_count: int = 0        # total turns completed by both sides
+    bonus_phase: bool = False  # True while the active fighter takes a bonus action
+
+    @classmethod
+    def new_game(
+        cls,
+        player_archetype: Archetype,
+        ai_archetype: Archetype,
+        player_stats: ArchetypeStats | None = None,
+        ai_stats: ArchetypeStats | None = None,
+    ) -> "GameState":
+        return cls(
+            fighters=(
+                Fighter.create(player_archetype, c.PLAYER_START, player_stats),
+                Fighter.create(ai_archetype, c.AI_START, ai_stats),
+            )
+        )
+
+    @property
+    def active(self) -> Fighter:
+        return self.fighters[self.current_player]
+
+    @property
+    def opponent(self) -> Fighter:
+        return self.fighters[1 - self.current_player]
+
+    @property
+    def distance(self) -> int:
+        return abs(self.fighters[0].position - self.fighters[1].position)
+
+    def toward_direction(self, player_index: int) -> int:
+        """+1 if 'toward the opponent' means increasing tile index, else -1.
+
+        'Away' is the opposite sign. Fighters can hop over each other, so
+        this is recomputed from current positions rather than stored.
+        """
+        me = self.fighters[player_index]
+        other = self.fighters[1 - player_index]
+        return 1 if other.position > me.position else -1
+
+    def copy(self) -> "GameState":
+        return GameState(
+            fighters=(self.fighters[0].copy(), self.fighters[1].copy()),
+            current_player=self.current_player,
+            turn_count=self.turn_count,
+            bonus_phase=self.bonus_phase,
+        )

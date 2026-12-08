@@ -28,6 +28,15 @@ ALLOW_OVEREXERTION = True
 # Safety cap so two defensive players cannot stall forever.
 MAX_TURNS = 100          # at the cap, higher Effective HP % wins (rules.winner)
 
+# Anti-stall "crowd" rule. Off by default; the game turns it on for human
+# games on Medium and Hard (GameState.anti_stall). Once this many turns pass
+# with no damage dealt, the crowd closes in: after every further quiet turn
+# both arena walls move one tile inward, until the arena is ARENA_MIN_WIDTH
+# tiles wide (then nobody can stay out of heavy-attack range). The walls stop
+# while someone keeps landing hits, but never move back out.
+ANTI_STALL_QUIET_TURNS = 6
+ARENA_MIN_WIDTH = 3
+
 # --------------------------------------------------------------------------
 # Stamina costs
 # --------------------------------------------------------------------------

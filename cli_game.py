@@ -8,11 +8,13 @@ Options:
   --show-thinking   print the AI's top three moves and their scores
 
 The opponent is the Minimax AI. You choose its difficulty and search depth
-before each match.
+before each match. On Medium and Hard the crowd rule is on: if nobody lands
+a hit for a while, the arena walls close in (shown as [#]).
 """
 
 import argparse
 import random
+from dataclasses import dataclass, field
 
 from ai import Difficulty, MinimaxAI
 from engine import constants as c
@@ -44,6 +46,8 @@ PLAYER_NAMES = ("You", "AI")
 BOARD_MARKERS = ("P", "A")
 ARCHETYPES = list(Archetype)
 DIFFICULTIES = [Difficulty.EASY, Difficulty.MEDIUM, Difficulty.HARD]
+# Difficulties that play with the anti-stall crowd rule (shrinking arena).
+CROWD_DIFFICULTIES = {Difficulty.MEDIUM, Difficulty.HARD}
 DEFAULT_DEPTH = 6
 MAX_DEPTH = 12
 
@@ -59,7 +63,7 @@ def bar(value: float, maximum: float, width: int = 20) -> str:
 def render_board(state: GameState) -> str:
     cells = []
     for tile in range(c.BOARD_SIZE):
-        mark = " "
+        mark = " " if state.arena_lo <= tile <= state.arena_hi else "#"
         for i, fighter in enumerate(state.fighters):
             if fighter.position == tile:
                 mark = BOARD_MARKERS[i]
@@ -86,6 +90,98 @@ def show(state: GameState) -> None:
     print(render_board(state))
     print(f"(P = You, A = AI)   distance: {state.distance}")
     print(render_status(state))
+    crowd = crowd_line(state)
+    if crowd:
+        print(crowd)
+
+
+# --------------------------------------------------------------------------
+# End-of-match screen
+# --------------------------------------------------------------------------
+@dataclass
+class MatchStats:
+    """Running totals for the end-of-match summary, per fighter index."""
+
+    damage: list = field(default_factory=lambda: [0.0, 0.0])   # HP + shield removed
+    hits: list = field(default_factory=lambda: [0, 0])
+    misses: list = field(default_factory=lambda: [0, 0])
+    biggest_hit: list = field(default_factory=lambda: [0.0, 0.0])
+
+    def record(self, before: GameState, after: GameState, idx: int, action: Action) -> None:
+        if not is_attack(action):
+            return
+        if before.distance > ATTACK_RANGE[action]:
+            self.misses[idx] += 1
+            return
+        opp_b, opp_a = before.fighters[1 - idx], after.fighters[1 - idx]
+        dealt = (opp_b.hp + opp_b.shield) - (opp_a.hp + opp_a.shield)
+        self.damage[idx] += dealt
+        self.hits[idx] += 1
+        self.biggest_hit[idx] = max(self.biggest_hit[idx], dealt)
+
+
+BANNER_WIDTH = 50
+
+
+def banner(text: str, char: str = "=") -> str:
+    return f" {text} ".center(BANNER_WIDTH, char)
+
+
+def show_final(state: GameState, stats: MatchStats) -> None:
+    result = winner(state)
+    knockout = any(f.is_dead for f in state.fighters)
+    if result == 0:
+        headline = "VICTORY!" if knockout else "VICTORY ON POINTS!"
+        detail = "You knocked out the AI." if knockout else "You outlasted the AI."
+    elif result == 1:
+        headline = "DEFEAT" if knockout else "DEFEAT ON POINTS"
+        detail = "The AI knocked you out." if knockout else "The AI outlasted you."
+    else:
+        headline, detail = "DRAW", "Dead even on Effective HP."
+
+    print()
+    print("#" * BANNER_WIDTH)
+    print(banner("MATCH OVER", "#"))
+    print("#" * BANNER_WIDTH)
+    print()
+    print(headline.center(BANNER_WIDTH))
+    print(detail.center(BANNER_WIDTH))
+    print()
+    print(banner("Final position", "-"))
+    print(render_board(state))
+    print(render_status(state))
+    print()
+    print(banner("Match summary", "-"))
+    rounds = (state.turn_count + 1) // 2
+    how = "Knockout" if knockout else f"Time limit ({c.MAX_TURNS} turns), decided on Effective HP"
+    print(f"Ended by:   {how}")
+    print(f"Rounds:     {rounds}")
+    if not knockout:
+        you, them = (effective_hp_pct(f) * 100 for f in state.fighters)
+        print(f"Effective HP left:  You {you:.1f}%   AI {them:.1f}%")
+    print(f"{'':12}{'You':>10}{'AI':>10}")
+    print(f"{'Damage':12}{stats.damage[0]:>10.1f}{stats.damage[1]:>10.1f}")
+    print(f"{'Hits':12}{stats.hits[0]:>10}{stats.hits[1]:>10}")
+    print(f"{'Misses':12}{stats.misses[0]:>10}{stats.misses[1]:>10}")
+    print(f"{'Best hit':12}{stats.biggest_hit[0]:>10.1f}{stats.biggest_hit[1]:>10.1f}")
+    if state.anti_stall and state.arena_hi - state.arena_lo + 1 < c.BOARD_SIZE:
+        width = state.arena_hi - state.arena_lo + 1
+        print(f"Crowd:      the walls closed the arena to {width} tiles")
+    print("#" * BANNER_WIDTH)
+
+
+def crowd_line(state: GameState) -> str:
+    if not state.anti_stall:
+        return ""
+    width = state.arena_hi - state.arena_lo + 1
+    if width <= c.ARENA_MIN_WIDTH:
+        return f"Crowd: the arena is as small as it gets ({width} tiles)."
+    if state.crowd_closing_in:
+        return "Crowd: BOOING! The walls close in every turn until someone lands a hit."
+    left = c.ANTI_STALL_QUIET_TURNS - max(0, state.quiet_turns)
+    if left <= 3:
+        return f"Crowd: restless... the walls close in after {left} more quiet turn(s)."
+    return ""
 
 
 def action_label(state: GameState, action: Action) -> str:
@@ -138,6 +234,16 @@ def describe_turn(before: GameState, after: GameState, idx: int, action: Action)
         text += f": +{gained:.1f} stamina"
         if me_a.shield > me_b.shield:
             text += f", +{me_a.shield - me_b.shield:g} shield"
+
+    if (after.arena_lo, after.arena_hi) != (before.arena_lo, before.arena_hi):
+        text += f"  [The crowd boos! Walls close in: arena is now tiles {after.arena_lo}-{after.arena_hi}]"
+        # Same move without the crowd rule = where everyone would have been.
+        unpushed = before.copy()
+        unpushed.anti_stall = False
+        unpushed = apply_action(unpushed, action)
+        for i in (0, 1):
+            if after.fighters[i].position != unpushed.fighters[i].position:
+                text += f"  [{PLAYER_NAMES[i]} pushed to tile {after.fighters[i].position}]"
 
     if me_a.stamina == 0 and me_b.stamina > 0:
         text += f"  [{who} ran out of stamina and must sleep next turn]"
@@ -193,7 +299,7 @@ def _ask(prompt: str) -> str | None:
 def choose_difficulty() -> Difficulty | None:
     print("\nChoose the AI difficulty:")
     print("  1. Easy    (usually plays its 3rd-best move, never blunders a loss)")
-    print("  2. Medium  (usually plays its 2nd- or 3rd-best move)")
+    print("  2. Medium  (usually plays its 2nd- or 3rd-best move, never blunders a loss)")
     print("  3. Hard    (always plays its best move)")
     while True:
         raw = _ask("> ")
@@ -254,12 +360,19 @@ def play(
     show_thinking: bool = False,
 ) -> bool:
     """Play one match. Returns False if the human quit."""
-    state = GameState.new_game(player_class, ai_class, balance=balance)
+    crowd = ai.difficulty in CROWD_DIFFICULTIES
+    state = GameState.new_game(player_class, ai_class, balance=balance, anti_stall=crowd)
     print(
         f"\nYou are the {player_class.value}. Your opponent is the {ai_class.value} "
         f"({ai.difficulty.value}, depth {ai.depth})."
     )
+    if crowd:
+        print(
+            f"The crowd wants blood: after {c.ANTI_STALL_QUIET_TURNS} turns without a hit, "
+            f"the arena walls start closing in."
+        )
 
+    stats = MatchStats()
     while not is_terminal(state):
         idx = state.current_player
         if idx == 0:
@@ -273,23 +386,10 @@ def play(
 
         new_state = apply_action(state, action)
         print("\n> " + describe_turn(state, new_state, idx, action))
+        stats.record(state, new_state, idx, action)
         state = new_state
 
-    show(state)
-    result = winner(state)
-    timed_out = not any(f.is_dead for f in state.fighters)
-    if timed_out:
-        you, ai = (effective_hp_pct(f) * 100 for f in state.fighters)
-        print(
-            f"\nTime! {c.MAX_TURNS} turns reached. "
-            f"Effective HP left - You {you:.1f}%, AI {ai:.1f}%."
-        )
-    if result == 0:
-        print("\nVICTORY! You defeated the AI." if not timed_out else "VICTORY on points!")
-    elif result == 1:
-        print("\nDEFEAT. The AI defeated you." if not timed_out else "DEFEAT on points.")
-    else:
-        print("DRAW. Dead even on Effective HP.")
+    show_final(state, stats)
     return True
 
 

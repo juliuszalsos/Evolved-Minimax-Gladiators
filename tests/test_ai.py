@@ -153,7 +153,8 @@ def test_weighted_pick_frequencies_and_short_lists():
     assert {weighted_pick(2, PICK_WEIGHTS[Difficulty.EASY], rng) for _ in range(200)} == {0, 1}
 
 
-def test_easy_never_picks_a_move_that_loses_next_turn(make_state):
+@pytest.mark.parametrize("difficulty", [Difficulty.EASY, Difficulty.MEDIUM])
+def test_easy_and_medium_never_pick_a_move_that_loses_next_turn(make_state, difficulty):
     # AI (Rogue, low HP) is adjacent to a Bruiser with stamina to spare.
     s = make_state(player=Archetype.BRUISER, ai=Archetype.ROGUE, pos=(6, 7))
     s.current_player = 1
@@ -165,7 +166,7 @@ def test_easy_never_picks_a_move_that_loses_next_turn(make_state):
     safe = set(search_actions(s)) - unsafe
     assert unsafe and safe
     for seed in range(40):
-        assert MinimaxAI(depth=3, difficulty=Difficulty.EASY, seed=seed).choose_action(s) in safe
+        assert MinimaxAI(depth=3, difficulty=difficulty, seed=seed).choose_action(s) in safe
 
 
 def test_medium_and_easy_play_lower_ranked_moves_sometimes():
@@ -186,3 +187,43 @@ def test_ai_vs_ai_games_finish(difficulty):
     while not is_terminal(s):
         s = apply_action(s, ais[s.current_player].choose_action(s))
     assert is_terminal(s)
+
+
+# ---- passivity -------------------------------------------------------------
+def test_ai_never_passes_with_an_idle_sleep():
+    for p in Archetype:
+        for q in Archetype:
+            s = GameState.new_game(p, q)
+            for difficulty in Difficulty:
+                for seed in range(5):
+                    a = MinimaxAI(depth=4, difficulty=difficulty, seed=seed).choose_action(s)
+                    assert a is not Action.SLEEP
+
+
+def test_paladin_sleep_is_not_idle_when_shield_can_regenerate():
+    s = GameState.new_game(Archetype.PALADIN, Archetype.BRUISER)
+    from ai.search import sleep_is_idle
+    assert sleep_is_idle(s)
+    s.fighters[0].shield = 50
+    assert not sleep_is_idle(s)
+
+
+def test_exact_ties_are_broken_by_immediate_progress():
+    # At the start, jumping toward ties with waiting moves in search score;
+    # the immediate position must put it first.
+    s = GameState.new_game(Archetype.PALADIN, Archetype.ROGUE)
+    s.current_player = 1
+    assert MinimaxAI(depth=6).choose_action(s) is Action.JUMP_TOWARD
+
+
+def test_only_simulation_ai_gets_impatient():
+    s = GameState.new_game(Archetype.BRUISER, Archetype.PALADIN)
+    s.quiet_turns = 8
+    from ai.agent import IMPATIENCE
+    base = MinimaxAI().weights.aggression
+    sim = MinimaxAI(difficulty=Difficulty.SIMULATION).effective_weights(s)
+    assert sim.aggression == pytest.approx(base * (1 + IMPATIENCE * 8))
+    for difficulty in (Difficulty.EASY, Difficulty.MEDIUM, Difficulty.HARD):
+        assert MinimaxAI(difficulty=difficulty).effective_weights(s).aggression == base
+    s.quiet_turns = 0
+    assert MinimaxAI(difficulty=Difficulty.SIMULATION).effective_weights(s).aggression == base

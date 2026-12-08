@@ -73,6 +73,13 @@ class GameState:
     # Attack costs/damage (and the stat table the fighters were built from).
     # Immutable, so every copy shares the same instance.
     balance: BalanceConfig = field(default=DEFAULT_BALANCE, repr=False)
+    # Turns completed since anyone took damage (the turn of the hit counts 0).
+    quiet_turns: int = 0
+    # Anti-stall crowd rule on/off for this match (see constants).
+    anti_stall: bool = False
+    # Playable tiles (inclusive). The whole board unless the crowd closed in.
+    arena_lo: int = 0
+    arena_hi: int = c.BOARD_SIZE - 1
 
     @classmethod
     def new_game(
@@ -82,6 +89,7 @@ class GameState:
         player_stats: ArchetypeStats | None = None,
         ai_stats: ArchetypeStats | None = None,
         balance: BalanceConfig | None = None,
+        anti_stall: bool = False,
     ) -> "GameState":
         """Start a match. Fighters are built from `balance` (the baseline by
         default); player_stats / ai_stats override a single fighter."""
@@ -98,6 +106,16 @@ class GameState:
                 ),
             ),
             balance=balance,
+            anti_stall=anti_stall,
+        )
+
+    @property
+    def crowd_closing_in(self) -> bool:
+        """True while the anti-stall rule is shrinking the arena."""
+        return (
+            self.anti_stall
+            and self.quiet_turns >= c.ANTI_STALL_QUIET_TURNS
+            and self.arena_hi - self.arena_lo + 1 > c.ARENA_MIN_WIDTH
         )
 
     @property
@@ -129,4 +147,8 @@ class GameState:
             turn_count=self.turn_count,
             bonus_phase=self.bonus_phase,
             balance=self.balance,
+            quiet_turns=self.quiet_turns,
+            anti_stall=self.anti_stall,
+            arena_lo=self.arena_lo,
+            arena_hi=self.arena_hi,
         )

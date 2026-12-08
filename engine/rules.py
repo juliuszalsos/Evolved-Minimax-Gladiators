@@ -20,6 +20,12 @@ the GA can tune them per match; attack ranges and lunge are fixed rules.
 Turn cap: a game that reaches MAX_TURNS is won by the fighter with the higher
 Effective HP percentage (see winner()).
 
+Anti-stall (only when state.anti_stall): state.quiet_turns counts turns
+completed since anyone took damage. From ANTI_STALL_QUIET_TURNS on, each
+quiet turn moves both arena walls one tile inward (down to ARENA_MIN_WIDTH
+tiles). Fighters caught by a wall are pushed inward. All movement rules use
+the current walls (state.arena_lo..arena_hi) as the board edges.
+
 Stamina rule (overexertion): an action is allowed whenever the fighter has any
 stamina left, even if it costs more. Stamina is floored at 0, so the fighter
 is then unable to do anything but Sleep (Rogue included) until it recovers.
@@ -39,18 +45,15 @@ from .actions import (
 from .config import DEFAULT_BALANCE, BalanceConfig
 from .state import Fighter, GameState
 
-LAST_TILE = c.BOARD_SIZE - 1
-
-
 # --------------------------------------------------------------------------
 # Small helpers
 # --------------------------------------------------------------------------
-def _in_board(tile: int) -> bool:
-    return 0 <= tile <= LAST_TILE
+def _in_board(state: GameState, tile: int) -> bool:
+    return state.arena_lo <= tile <= state.arena_hi
 
 
-def _clamp(tile: int) -> int:
-    return max(0, min(LAST_TILE, tile))
+def _clamp(state: GameState, tile: int) -> int:
+    return max(state.arena_lo, min(state.arena_hi, tile))
 
 
 def movement_cost(fighter: Fighter, action: Action) -> float:
@@ -121,7 +124,7 @@ def _grants_bonus_move(fighter: Fighter) -> bool:
 def _away_is_possible(state: GameState, idx: int) -> bool:
     """Away moves need at least one free tile of room behind the fighter."""
     me = state.fighters[idx]
-    return _in_board(me.position - state.toward_direction(idx))
+    return _in_board(state, me.position - state.toward_direction(idx))
 
 
 def resolve_move(state: GameState, idx: int, action: Action) -> int:
@@ -133,16 +136,16 @@ def resolve_move(state: GameState, idx: int, action: Action) -> int:
     if action is Action.STEP_AWAY:
         return me.position - toward
     if action is Action.JUMP_AWAY:
-        return _clamp(me.position - 2 * toward)
+        return _clamp(state, me.position - 2 * toward)
 
     if action is Action.STEP_TOWARD:
         target = me.position + toward
         if target == opp.position:          # hop over the opponent
             target += toward
-        return target if _in_board(target) else me.position
+        return target if _in_board(state, target) else me.position
 
     # Action.JUMP_TOWARD
-    target = _clamp(me.position + 2 * toward)
+    target = _clamp(state, me.position + 2 * toward)
     if target == opp.position:              # collide: stop adjacent
         target = opp.position - toward
     return target
@@ -241,7 +244,24 @@ def legal_actions(state: GameState) -> list[Action]:
 # --------------------------------------------------------------------------
 # Applying an action
 # --------------------------------------------------------------------------
+def _shrink_arena(state: GameState) -> None:
+    """Move both walls one tile inward and push fighters inside them."""
+    state.arena_lo += 1
+    state.arena_hi -= 1
+    left, right = sorted(state.fighters, key=lambda f: f.position)
+    left.position = max(left.position, state.arena_lo)
+    right.position = min(right.position, state.arena_hi)
+    if left.position >= right.position:          # squeezed together
+        if left.position == state.arena_lo:
+            right.position = left.position + 1
+        else:
+            left.position = right.position - 1
+
+
 def _end_turn(state: GameState) -> None:
+    state.quiet_turns += 1          # a hit this turn set it to -1, so it ends at 0
+    if state.crowd_closing_in:
+        _shrink_arena(state)
     state.active.turns_taken += 1
     state.current_player = 1 - state.current_player
     state.turn_count += 1
@@ -273,6 +293,7 @@ def apply_action(state: GameState, action: Action, validate: bool = True) -> Gam
         spend(me, s.balance.attack_cost(action))
         if distance <= ATTACK_RANGE[action]:
             apply_damage(opp, attack_damage(me, action, s.balance))
+            s.quiet_turns = -1    # _end_turn brings it to 0
             lunge = min(ATTACK_LUNGE[action], distance - 1)
             me.position += lunge * toward
 
@@ -284,6 +305,7 @@ def apply_action(state: GameState, action: Action, validate: bool = True) -> Gam
         me.shield = min(me.max_shield, me.shield + me.stats.sleep_shield_regen)
 
     if opp.is_dead:
+        s.quiet_turns = 0
         return s                              # game over, no turn bookkeeping
 
     if s.bonus_phase:

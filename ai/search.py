@@ -17,11 +17,16 @@ Design notes
       - movement that lands on the same tile as a cheaper movement
         (e.g. a jump that collides and stops where a step would).
     The human player keeps all of these; only the AI never considers them.
+  * Ties at the root are broken by the position right after the move: two
+    moves can reach the same positions within the horizon ("sleep now,
+    approach later" vs "approach now"), and the one that makes progress
+    immediately should rank higher.
 """
 
 import math
 import time
 
+from engine import constants as c
 from engine.actions import ATTACK_RANGE, Action, is_attack, is_movement
 from engine.rules import apply_action, is_terminal, legal_actions, movement_cost, resolve_move, winner
 from engine.state import GameState
@@ -33,6 +38,7 @@ MATE_BAND = 10_000.0        # scores beyond WIN_SCORE - MATE_BAND are decided ga
 INF = math.inf
 
 EXACT, LOWER, UPPER = 0, 1, 2
+TIE_EPSILON = 1e-6
 
 # Try the most forcing actions first: better ordering = more pruning.
 _ORDER = {
@@ -79,6 +85,15 @@ def search_actions(state: GameState) -> list[Action]:
     return keep
 
 
+def sleep_is_idle(state: GameState) -> bool:
+    """True if Sleep would change nothing for the active fighter (full stamina,
+    and no shield to regenerate). Such a Sleep only passes the turn."""
+    me = state.active
+    if me.stamina < me.max_stamina:
+        return False
+    return me.stats.sleep_shield_regen == 0 or me.shield >= me.max_shield
+
+
 def state_key(state: GameState) -> tuple:
     """Everything that affects the rest of the game (balance is fixed per search)."""
     a, b = state.fighters
@@ -87,6 +102,10 @@ def state_key(state: GameState) -> tuple:
         a.position, a.hp, a.shield, a.stamina, a.turns_taken % ia if ia else 0,
         b.position, b.hp, b.shield, b.stamina, b.turns_taken % ib if ib else 0,
         state.current_player, state.turn_count, state.bonus_phase,
+        # Quiet turns only change the game when the crowd rule is on, and
+        # only up to the point where the walls start moving.
+        min(state.quiet_turns, c.ANTI_STALL_QUIET_TURNS) if state.anti_stall else 0,
+        state.arena_lo, state.arena_hi,
     )
 
 
@@ -206,16 +225,25 @@ class Searcher:
         cannot beat the current k-th best it fails low quickly and keeps an
         upper-bound score, which is enough to rank it below the top k.
         """
-        scored: list[tuple[Action, float]] = []
+        scored: list[tuple[Action, float, float]] = []
         for action in actions:
             child = apply_action(state, action, validate=False)
             if len(scored) < top_k:
                 floor = -INF
             else:
-                floor = sorted((s for _, s in scored), reverse=True)[top_k - 1]
-            scored.append((action, self.value(child, depth - 1, floor, INF, 1)))
-        scored.sort(key=lambda pair: pair[1], reverse=True)   # stable: ties keep move order
-        return scored
+                # Slightly below the k-th best, so moves that tie it still get
+                # an exact score (needed to break the tie correctly).
+                floor = sorted((s for _, s, _ in scored), reverse=True)[top_k - 1] - TIE_EPSILON
+            score = self.value(child, depth - 1, floor, INF, 1)
+            scored.append((action, score, self._immediate(child)))
+        # Best search score first; exact ties go to the better immediate position.
+        scored.sort(key=lambda t: (round(t[1], 6), t[2]), reverse=True)
+        return [(action, score) for action, score, _ in scored]
+
+    def _immediate(self, child: GameState) -> float:
+        if is_terminal(child):
+            return self.terminal_score(child, 1)
+        return evaluate(child, self.me, self.weights)
 
     def search(
         self, state: GameState, actions: list[Action], max_depth: int, top_k: int
@@ -260,5 +288,6 @@ __all__ = [
     "WIN_SCORE",
     "opponent_wins_before_my_turn",
     "search_actions",
+    "sleep_is_idle",
     "state_key",
 ]

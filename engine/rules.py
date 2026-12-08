@@ -14,6 +14,12 @@ Movement rules (all positions are tile indices 0..BOARD_SIZE-1):
     only has room for one tile is clamped to that tile.
   * Stamina is always charged for the chosen movement, even if it is wasted.
 
+Attack costs and damage come from state.balance (a config.BalanceConfig) so
+the GA can tune them per match; attack ranges and lunge are fixed rules.
+
+Turn cap: a game that reaches MAX_TURNS is won by the fighter with the higher
+Effective HP percentage (see winner()).
+
 Stamina rule (overexertion): an action is allowed whenever the fighter has any
 stamina left, even if it costs more. Stamina is floored at 0, so the fighter
 is then unable to do anything but Sleep (Rogue included) until it recovers.
@@ -21,8 +27,7 @@ is then unable to do anything but Sleep (Rogue included) until it recovers.
 
 from . import constants as c
 from .actions import (
-    ATTACK_COST,
-    ATTACK_DAMAGE,
+    ATTACK_ACTIONS,
     ATTACK_LUNGE,
     ATTACK_RANGE,
     MOVE_COST,
@@ -31,6 +36,7 @@ from .actions import (
     is_attack,
     is_movement,
 )
+from .config import DEFAULT_BALANCE, BalanceConfig
 from .state import Fighter, GameState
 
 LAST_TILE = c.BOARD_SIZE - 1
@@ -76,8 +82,31 @@ def rage_bonus(fighter: Fighter) -> float:
     return min(stats.rage_cap, stats.rage_per_hp_pct_lost * pct_lost)
 
 
-def attack_damage(fighter: Fighter, action: Action) -> float:
-    return ATTACK_DAMAGE[action] * (1 + rage_bonus(fighter))
+def attack_damage(
+    fighter: Fighter, action: Action, balance: BalanceConfig = DEFAULT_BALANCE
+) -> float:
+    """Damage dealt before shields: base x class multiplier x (1 + rage)."""
+    return (
+        balance.attack_damage(action)
+        * fighter.stats.damage_multiplier
+        * (1 + rage_bonus(fighter))
+    )
+
+
+def effective_hp(fighter: Fighter) -> float:
+    """Total damage needed to kill the fighter: HP + shield.
+
+    Exact for Bruiser and Rogue: every point of damage lands on either the
+    shield or HP (the 75/25 split only changes the order). The Paladin's
+    ignored overflow makes its true value slightly higher, but that depends
+    on the size of the shield-breaking hit, so it is left out.
+    """
+    return fighter.hp + fighter.shield
+
+
+def effective_hp_pct(fighter: Fighter) -> float:
+    """Effective HP as a fraction of the fighter's starting Effective HP."""
+    return effective_hp(fighter) / fighter.stats.max_effective_hp
 
 
 def _grants_bonus_move(fighter: Fighter) -> bool:
@@ -158,16 +187,26 @@ def is_terminal(state: GameState) -> bool:
     )
 
 
+TIMEOUT_TIE_EPSILON = 1e-9
+
+
 def winner(state: GameState) -> int | None:
     """Index of the winning fighter, or None (game ongoing or a draw).
 
-    A game that hits MAX_TURNS is currently a draw. Change this if you
-    decide to score timeouts (e.g. by remaining Effective HP).
+    At the turn cap, the fighter with the higher Effective HP percentage
+    (HP + shield over starting HP + shield) wins; an exact tie is a draw.
+    Percentages, not raw values, so bigger classes do not win timeouts
+    automatically.
     """
     if state.fighters[0].is_dead:
         return 1
     if state.fighters[1].is_dead:
         return 0
+    if state.turn_count >= c.MAX_TURNS:
+        diff = effective_hp_pct(state.fighters[0]) - effective_hp_pct(state.fighters[1])
+        if abs(diff) <= TIMEOUT_TIE_EPSILON:
+            return None
+        return 0 if diff > 0 else 1
     return None
 
 
@@ -188,8 +227,8 @@ def legal_actions(state: GameState) -> list[Action]:
             continue
         actions.append(action)
 
-    for action, cost in ATTACK_COST.items():
-        if not can_afford(me, cost):
+    for action in ATTACK_ACTIONS:
+        if not can_afford(me, state.balance.attack_cost(action)):
             continue
         if not c.ALLOW_WHIFF_ATTACKS and state.distance > ATTACK_RANGE[action]:
             continue
@@ -208,9 +247,14 @@ def _end_turn(state: GameState) -> None:
     state.turn_count += 1
 
 
-def apply_action(state: GameState, action: Action) -> GameState:
-    """Return the new state after the active fighter takes `action`."""
-    if action not in legal_actions(state):
+def apply_action(state: GameState, action: Action, validate: bool = True) -> GameState:
+    """Return the new state after the active fighter takes `action`.
+
+    validate=False skips the legality check. Only the AI search uses it, and
+    only with actions it took from legal_actions(), because the check costs
+    about as much as applying the action.
+    """
+    if validate and action not in legal_actions(state):
         raise ValueError(f"Illegal action {action} for player {state.current_player}")
 
     s = state.copy()
@@ -226,9 +270,9 @@ def apply_action(state: GameState, action: Action) -> GameState:
     elif is_attack(action):
         toward = s.toward_direction(idx)
         distance = s.distance
-        spend(me, ATTACK_COST[action])
+        spend(me, s.balance.attack_cost(action))
         if distance <= ATTACK_RANGE[action]:
-            apply_damage(opp, attack_damage(me, action))
+            apply_damage(opp, attack_damage(me, action, s.balance))
             lunge = min(ATTACK_LUNGE[action], distance - 1)
             me.position += lunge * toward
 

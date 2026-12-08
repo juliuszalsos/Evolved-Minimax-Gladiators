@@ -167,11 +167,38 @@ def test_turn_order_alternates_and_counts_turns(make_state):
     assert state.current_player == 0 and state.turn_count == 2
 
 
-def test_turn_cap_ends_the_game_as_a_draw(make_state):
+def test_turn_cap_with_equal_effective_hp_pct_is_a_draw(make_state):
     state = make_state()
     state.turn_count = c.MAX_TURNS
     assert is_terminal(state) and winner(state) is None
     assert legal_actions(state) == []
+
+
+def test_turn_cap_winner_has_higher_effective_hp_pct(make_state):
+    state = make_state(player=Archetype.BRUISER, ai=Archetype.ROGUE)
+    state.turn_count = c.MAX_TURNS
+    # Bruiser: 150 + 0 of 250 = 60%.  Rogue: 100 + 30 of 200 = 65%.
+    state.fighters[0].hp, state.fighters[0].shield = 150, 0
+    state.fighters[1].hp, state.fighters[1].shield = 100, 30
+    assert winner(state) == 1
+    state.fighters[1].hp = 80                    # Rogue 55%
+    assert winner(state) == 0
+
+
+def test_turn_cap_uses_percentages_not_raw_values(make_state):
+    # Raw EHP favours the Bruiser (200 vs 180), percentage favours the Rogue.
+    state = make_state(player=Archetype.BRUISER, ai=Archetype.ROGUE)
+    state.turn_count = c.MAX_TURNS
+    state.fighters[0].hp, state.fighters[0].shield = 200, 0   # 80%
+    state.fighters[1].hp, state.fighters[1].shield = 150, 30  # 90%
+    assert winner(state) == 1
+
+
+def test_no_winner_before_the_cap(make_state):
+    state = make_state()
+    state.fighters[1].hp = 1
+    state.turn_count = c.MAX_TURNS - 1
+    assert winner(state) is None and not is_terminal(state)
 
 
 def test_illegal_action_does_not_modify_state(make_state):

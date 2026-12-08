@@ -6,9 +6,6 @@ Where the two source documents conflicted, the CSC171 Research Idea
 document was followed.
 """
 
-from dataclasses import dataclass
-from enum import Enum
-
 # --------------------------------------------------------------------------
 # Battlefield
 # --------------------------------------------------------------------------
@@ -29,7 +26,7 @@ ALLOW_WHIFF_ATTACKS = True  # PLACEHOLDER: not specified in the documents
 ALLOW_OVEREXERTION = True
 
 # Safety cap so two defensive players cannot stall forever.
-MAX_TURNS = 100          # PLACEHOLDER: decide how a turn-cap game is scored
+MAX_TURNS = 100          # at the cap, higher Effective HP % wins (rules.winner)
 
 # --------------------------------------------------------------------------
 # Stamina costs
@@ -38,7 +35,10 @@ STEP_COST = 10
 JUMP_COST = 25
 SLEEP_STAMINA_RECOVERY_PCT = 0.33   # fraction of max stamina restored
 
-# Attacks: stamina cost, base damage, range (tiles). Stronger attacks cost
+# Attacks: stamina cost, base damage, range (tiles). Costs and damage are
+# baseline values only: matches read them from config.BalanceConfig, which
+# the GA tunes (+-40%). Ranges are fixed rules.
+# Stronger attacks cost
 # more stamina. The Strong (heavy) attack's cost already includes its lunge.
 WEAK_ATTACK_COST = 15          # PLACEHOLDER
 WEAK_ATTACK_DAMAGE = 10        # PLACEHOLDER
@@ -63,56 +63,6 @@ HP_BLEED_PCT = 0.25        # ...and the remaining 25% hits HP directly
 
 
 # --------------------------------------------------------------------------
-# Archetypes
+# Archetypes (defined in archetypes.py, re-exported for existing imports)
 # --------------------------------------------------------------------------
-class Archetype(Enum):
-    PALADIN = "Paladin"
-    BRUISER = "Bruiser"
-    ROGUE = "Rogue"
-
-
-@dataclass(frozen=True)
-class ArchetypeStats:
-    """One archetype's numbers. This is what a GA chromosome encodes."""
-
-    max_hp: int
-    start_shield: int
-    max_stamina: int
-    # Multiplier on step/jump stamina cost (Paladin 1.33, Rogue 0.0).
-    movement_cost_multiplier: float = 1.0
-    # Shield gained when sleeping (Paladin: 15).
-    sleep_shield_regen: int = 0
-    # If True, damage left over after the shield breaks is ignored (Paladin).
-    ignores_shield_overflow: bool = False
-    # Bruiser rage: +0.5% damage per 1% HP lost, capped at 35%.
-    rage_per_hp_pct_lost: float = 0.0
-    rage_cap: float = 0.0
-    # Rogue: gets one extra action (any action, e.g. two attacks in a row)
-    # on every Nth turn (0 = never).
-    bonus_move_interval: int = 0
-
-
-BASE_ARCHETYPE_STATS = {
-    Archetype.PALADIN: ArchetypeStats(
-        max_hp=150,
-        start_shield=100,
-        max_stamina=150,
-        movement_cost_multiplier=1.33,
-        sleep_shield_regen=15,
-        ignores_shield_overflow=True,
-    ),
-    Archetype.BRUISER: ArchetypeStats(
-        max_hp=225,
-        start_shield=25,
-        max_stamina=150,
-        rage_per_hp_pct_lost=0.005,   # 0.5% damage per 1% HP lost
-        rage_cap=0.35,                # capped at +35% damage
-    ),
-    Archetype.ROGUE: ArchetypeStats(
-        max_hp=150,
-        start_shield=50,
-        max_stamina=200,
-        movement_cost_multiplier=0.0,  # movement costs 0 stamina
-        bonus_move_interval=3,         # extra move every 3rd turn
-    ),
-}
+from .archetypes import Archetype, ArchetypeStats, BASE_ARCHETYPE_STATS  # noqa: E402,F401

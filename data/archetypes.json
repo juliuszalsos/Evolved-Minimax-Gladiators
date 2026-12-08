@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "archetypes": {
+    "Paladin": {
+      "max_hp": 150,
+      "start_shield": 100,
+      "max_stamina": 150,
+      "movement_cost_multiplier": 1.33,
+      "damage_multiplier": 1.0,
+      "sleep_shield_regen": 15,
+      "ignores_shield_overflow": true,
+      "rage_per_hp_pct_lost": 0.0,
+      "rage_cap": 0.0,
+      "bonus_move_interval": 0
+    },
+    "Bruiser": {
+      "max_hp": 225,
+      "start_shield": 25,
+      "max_stamina": 150,
+      "movement_cost_multiplier": 1.0,
+      "damage_multiplier": 1.0,
+      "sleep_shield_regen": 0,
+      "ignores_shield_overflow": false,
+      "rage_per_hp_pct_lost": 0.005,
+      "rage_cap": 0.35,
+      "bonus_move_interval": 0
+    },
+    "Rogue": {
+      "max_hp": 150,
+      "start_shield": 50,
+      "max_stamina": 200,
+      "movement_cost_multiplier": 0.0,
+      "damage_multiplier": 1.0,
+      "sleep_shield_regen": 0,
+      "ignores_shield_overflow": false,
+      "rage_per_hp_pct_lost": 0.0,
+      "rage_cap": 0.0,
+      "bonus_move_interval": 3
+    }
+  },
+  "attacks": {
+    "attack_weak": {
+      "cost": 15,
+      "damage": 10
+    },
+    "attack_medium": {
+      "cost": 35,
+      "damage": 25
+    },
+    "attack_strong": {
+      "cost": 50,
+      "damage": 45
+    }
+  }
+}

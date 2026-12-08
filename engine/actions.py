@@ -46,17 +46,8 @@ MOVE_COST = {
     Action.JUMP_AWAY: c.JUMP_COST,
 }
 
-ATTACK_COST = {
-    Action.ATTACK_WEAK: c.WEAK_ATTACK_COST,
-    Action.ATTACK_MEDIUM: c.MEDIUM_ATTACK_COST,
-    Action.ATTACK_STRONG: c.STRONG_ATTACK_COST,
-}
-
-ATTACK_DAMAGE = {
-    Action.ATTACK_WEAK: c.WEAK_ATTACK_DAMAGE,
-    Action.ATTACK_MEDIUM: c.MEDIUM_ATTACK_DAMAGE,
-    Action.ATTACK_STRONG: c.STRONG_ATTACK_DAMAGE,
-}
+# Attack stamina cost and damage are tunable per match: see
+# config.BalanceConfig (baseline values live in constants.py).
 
 # Maximum distance (in tiles) at which each attack connects.
 ATTACK_RANGE = {
@@ -79,4 +70,4 @@ def is_movement(action: Action) -> bool:
 
 
 def is_attack(action: Action) -> bool:
-    return action in ATTACK_DAMAGE
+    return action in ATTACK_RANGE

@@ -1,0 +1,5 @@
+# Python 3.10+
+pytest>=7
+# Added as the project grows:
+# matplotlib   (GA convergence charts)
+# pygame       (graphical front end)

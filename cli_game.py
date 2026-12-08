@@ -1,18 +1,32 @@
 """Play the gladiator game in the terminal.
 
-Run from the project root:   python cli_game.py   (optionally --seed 42)
+Run from the project root:   python cli_game.py
 
-The opponent currently picks random legal actions. When the Minimax AI is
-ready, replace choose_ai_action() and nothing else needs to change.
+Options:
+  --seed 42         make the AI's weighted move picks repeatable
+  --stats FILE      balance JSON to load (default data/archetypes.json)
+  --show-thinking   print the AI's top three moves and their scores
+
+The opponent is the Minimax AI. You choose its difficulty and search depth
+before each match.
 """
 
 import argparse
 import random
 
+from ai import Difficulty, MinimaxAI
 from engine import constants as c
-from engine.actions import ATTACK_COST, ATTACK_RANGE, Action, is_attack, is_movement
+from engine import config
+from engine.actions import ATTACK_RANGE, Action, is_attack, is_movement
 from engine.constants import Archetype
-from engine.rules import apply_action, is_terminal, legal_actions, movement_cost, winner
+from engine.rules import (
+    apply_action,
+    effective_hp_pct,
+    is_terminal,
+    legal_actions,
+    movement_cost,
+    winner,
+)
 from engine.state import GameState
 
 ACTION_NAMES = {
@@ -29,6 +43,9 @@ ACTION_NAMES = {
 PLAYER_NAMES = ("You", "AI")
 BOARD_MARKERS = ("P", "A")
 ARCHETYPES = list(Archetype)
+DIFFICULTIES = [Difficulty.EASY, Difficulty.MEDIUM, Difficulty.HARD]
+DEFAULT_DEPTH = 6
+MAX_DEPTH = 12
 
 
 # --------------------------------------------------------------------------
@@ -78,9 +95,9 @@ def action_label(state: GameState, action: Action) -> str:
         cost = movement_cost(me, action)
         label = f"{name} (stamina {cost:g})"
     elif is_attack(action):
-        cost = ATTACK_COST[action]
+        cost = state.balance.attack_cost(action)
         reach = ATTACK_RANGE[action]
-        label = f"{name} (stamina {cost}, reach {reach})"
+        label = f"{name} (stamina {cost:g}, reach {reach})"
         if state.distance > reach:
             label += " - out of range, will miss"
     else:
@@ -132,9 +149,15 @@ def describe_turn(before: GameState, after: GameState, idx: int, action: Action)
 # --------------------------------------------------------------------------
 # Choosing actions
 # --------------------------------------------------------------------------
-def choose_ai_action(state: GameState, rng: random.Random) -> Action:
-    """Placeholder opponent: a random legal action. Swap in Minimax later."""
-    return rng.choice(legal_actions(state))
+def choose_ai_action(state: GameState, ai: MinimaxAI, show_thinking: bool) -> Action:
+    result = ai.analyse(state)
+    if show_thinking and result.depth:
+        top = ", ".join(f"{ACTION_NAMES[a]} {score:+.0f}" for a, score in result.ranked[:3])
+        print(
+            f"  (AI searched depth {result.depth}, {result.nodes:,} positions, "
+            f"{result.seconds:.2f}s | top: {top} | played #{result.pick_rank + 1})"
+        )
+    return result.action
 
 
 def ask_action(state: GameState) -> Action | None:
@@ -160,10 +183,49 @@ def ask_action(state: GameState) -> Action | None:
         print("Invalid choice, try again.")
 
 
-def choose_class(prompt: str, rng: random.Random) -> Archetype | None:
+def _ask(prompt: str) -> str | None:
+    try:
+        return input(prompt).strip().lower()
+    except EOFError:
+        return None
+
+
+def choose_difficulty() -> Difficulty | None:
+    print("\nChoose the AI difficulty:")
+    print("  1. Easy    (usually plays its 3rd-best move, never blunders a loss)")
+    print("  2. Medium  (usually plays its 2nd- or 3rd-best move)")
+    print("  3. Hard    (always plays its best move)")
+    while True:
+        raw = _ask("> ")
+        if raw is None:
+            return None
+        if raw.isdigit() and 1 <= int(raw) <= len(DIFFICULTIES):
+            return DIFFICULTIES[int(raw) - 1]
+        print("Invalid choice, try again.")
+
+
+def choose_depth() -> int | None:
+    print(
+        f"\nAI search depth: how many actions ahead it looks (1-{MAX_DEPTH}). "
+        f"Higher is stronger but slower; 10 takes up to ~1s per move."
+    )
+    while True:
+        raw = _ask(f"Depth [Enter = {DEFAULT_DEPTH}]: ")
+        if raw is None:
+            return None
+        if raw == "":
+            return DEFAULT_DEPTH
+        if raw.isdigit() and 1 <= int(raw) <= MAX_DEPTH:
+            return int(raw)
+        print("Invalid choice, try again.")
+
+
+def choose_class(
+    prompt: str, rng: random.Random, balance: config.BalanceConfig
+) -> Archetype | None:
     print(f"\n{prompt}")
     for number, archetype in enumerate(ARCHETYPES, start=1):
-        stats = c.BASE_ARCHETYPE_STATS[archetype]
+        stats = balance.stats(archetype)
         print(
             f"  {number}. {archetype.value:<8} HP {stats.max_hp}, "
             f"Shield {stats.start_shield}, Stamina {stats.max_stamina}"
@@ -184,10 +246,19 @@ def choose_class(prompt: str, rng: random.Random) -> Archetype | None:
 # --------------------------------------------------------------------------
 # Game loop
 # --------------------------------------------------------------------------
-def play(player_class: Archetype, ai_class: Archetype, rng: random.Random) -> bool:
+def play(
+    player_class: Archetype,
+    ai_class: Archetype,
+    ai: MinimaxAI,
+    balance: config.BalanceConfig,
+    show_thinking: bool = False,
+) -> bool:
     """Play one match. Returns False if the human quit."""
-    state = GameState.new_game(player_class, ai_class)
-    print(f"\nYou are the {player_class.value}. Your opponent is the {ai_class.value}.")
+    state = GameState.new_game(player_class, ai_class, balance=balance)
+    print(
+        f"\nYou are the {player_class.value}. Your opponent is the {ai_class.value} "
+        f"({ai.difficulty.value}, depth {ai.depth})."
+    )
 
     while not is_terminal(state):
         idx = state.current_player
@@ -198,7 +269,7 @@ def play(player_class: Archetype, ai_class: Archetype, rng: random.Random) -> bo
                 print("\nYou left the arena.")
                 return False
         else:
-            action = choose_ai_action(state, rng)
+            action = choose_ai_action(state, ai, show_thinking)
 
         new_state = apply_action(state, action)
         print("\n> " + describe_turn(state, new_state, idx, action))
@@ -206,30 +277,53 @@ def play(player_class: Archetype, ai_class: Archetype, rng: random.Random) -> bo
 
     show(state)
     result = winner(state)
+    timed_out = not any(f.is_dead for f in state.fighters)
+    if timed_out:
+        you, ai = (effective_hp_pct(f) * 100 for f in state.fighters)
+        print(
+            f"\nTime! {c.MAX_TURNS} turns reached. "
+            f"Effective HP left - You {you:.1f}%, AI {ai:.1f}%."
+        )
     if result == 0:
-        print("\nVICTORY! You defeated the AI.")
+        print("\nVICTORY! You defeated the AI." if not timed_out else "VICTORY on points!")
     elif result == 1:
-        print("\nDEFEAT. The AI defeated you.")
+        print("\nDEFEAT. The AI defeated you." if not timed_out else "DEFEAT on points.")
     else:
-        print(f"\nDRAW. Nobody won within {c.MAX_TURNS} turns.")
+        print("DRAW. Dead even on Effective HP.")
     return True
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Gladiator arena (terminal version)")
-    parser.add_argument("--seed", type=int, default=None, help="seed for the random opponent")
+    parser.add_argument("--seed", type=int, default=None, help="seed for the AI's weighted picks")
+    parser.add_argument(
+        "--stats",
+        default=str(config.DEFAULT_PATH),
+        help="balance JSON to load (falls back to baseline stats if missing)",
+    )
+    parser.add_argument(
+        "--show-thinking", action="store_true", help="print the AI's top moves each turn"
+    )
     args = parser.parse_args()
     rng = random.Random(args.seed)
+    balance = config.load_or_default(args.stats)
 
     print("=== GLADIATOR ARENA ===")
     while True:
-        player_class = choose_class("Choose your class:", rng)
+        player_class = choose_class("Choose your class:", rng, balance)
         if player_class is None:
             break
-        ai_class = choose_class("Choose your opponent's class:", rng)
+        ai_class = choose_class("Choose your opponent's class:", rng, balance)
         if ai_class is None:
             break
-        if not play(player_class, ai_class, rng):
+        difficulty = choose_difficulty()
+        if difficulty is None:
+            break
+        depth = choose_depth()
+        if depth is None:
+            break
+        ai = MinimaxAI(depth=depth, difficulty=difficulty, seed=rng.randrange(2**32))
+        if not play(player_class, ai_class, ai, balance, args.show_thinking):
             break
         try:
             again = input("\nPlay again? (y/n): ").strip().lower()

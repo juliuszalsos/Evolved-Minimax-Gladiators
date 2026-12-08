@@ -4,10 +4,11 @@ States are cheap to copy because Minimax clones them constantly.
 rules.py should never mutate a state in place; it should copy first.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from . import constants as c
-from .constants import Archetype, ArchetypeStats
+from .archetypes import Archetype, ArchetypeStats
+from .config import DEFAULT_BALANCE, BalanceConfig
 
 
 @dataclass
@@ -69,6 +70,9 @@ class GameState:
     current_player: int = 0    # index into fighters; 0 moves first
     turn_count: int = 0        # total turns completed by both sides
     bonus_phase: bool = False  # True while the active fighter takes a bonus action
+    # Attack costs/damage (and the stat table the fighters were built from).
+    # Immutable, so every copy shares the same instance.
+    balance: BalanceConfig = field(default=DEFAULT_BALANCE, repr=False)
 
     @classmethod
     def new_game(
@@ -77,12 +81,23 @@ class GameState:
         ai_archetype: Archetype,
         player_stats: ArchetypeStats | None = None,
         ai_stats: ArchetypeStats | None = None,
+        balance: BalanceConfig | None = None,
     ) -> "GameState":
+        """Start a match. Fighters are built from `balance` (the baseline by
+        default); player_stats / ai_stats override a single fighter."""
+        balance = balance or DEFAULT_BALANCE
         return cls(
             fighters=(
-                Fighter.create(player_archetype, c.PLAYER_START, player_stats),
-                Fighter.create(ai_archetype, c.AI_START, ai_stats),
-            )
+                Fighter.create(
+                    player_archetype,
+                    c.PLAYER_START,
+                    player_stats or balance.stats(player_archetype),
+                ),
+                Fighter.create(
+                    ai_archetype, c.AI_START, ai_stats or balance.stats(ai_archetype)
+                ),
+            ),
+            balance=balance,
         )
 
     @property
@@ -113,4 +128,5 @@ class GameState:
             current_player=self.current_player,
             turn_count=self.turn_count,
             bonus_phase=self.bonus_phase,
+            balance=self.balance,
         )

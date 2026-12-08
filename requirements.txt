@@ -1,5 +1,5 @@
 # Python 3.10+
 pytest>=7
-# Added as the project grows:
-# matplotlib   (GA convergence charts)
+matplotlib>=3.5   # GA charts (the GA still runs without it, just no PNGs)
+# Added later:
 # pygame       (graphical front end)

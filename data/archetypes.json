@@ -2,11 +2,11 @@
   "version": 1,
   "archetypes": {
     "Paladin": {
-      "max_hp": 150,
-      "start_shield": 100,
-      "max_stamina": 150,
-      "movement_cost_multiplier": 1.33,
-      "damage_multiplier": 1.0,
+      "max_hp": 142,
+      "start_shield": 99,
+      "max_stamina": 121,
+      "movement_cost_multiplier": 1.498,
+      "damage_multiplier": 0.863,
       "sleep_shield_regen": 15,
       "ignores_shield_overflow": true,
       "rage_per_hp_pct_lost": 0.0,
@@ -14,23 +14,23 @@
       "bonus_move_interval": 0
     },
     "Bruiser": {
-      "max_hp": 225,
-      "start_shield": 25,
-      "max_stamina": 150,
-      "movement_cost_multiplier": 1.0,
-      "damage_multiplier": 1.0,
+      "max_hp": 263,
+      "start_shield": 24,
+      "max_stamina": 180,
+      "movement_cost_multiplier": 0.832,
+      "damage_multiplier": 0.935,
       "sleep_shield_regen": 0,
       "ignores_shield_overflow": false,
-      "rage_per_hp_pct_lost": 0.005,
-      "rage_cap": 0.35,
+      "rage_per_hp_pct_lost": 0.0039,
+      "rage_cap": 0.346,
       "bonus_move_interval": 0
     },
     "Rogue": {
-      "max_hp": 150,
-      "start_shield": 50,
-      "max_stamina": 200,
+      "max_hp": 157,
+      "start_shield": 59,
+      "max_stamina": 246,
       "movement_cost_multiplier": 0.0,
-      "damage_multiplier": 1.0,
+      "damage_multiplier": 0.889,
       "sleep_shield_regen": 0,
       "ignores_shield_overflow": false,
       "rage_per_hp_pct_lost": 0.0,
@@ -40,16 +40,16 @@
   },
   "attacks": {
     "attack_weak": {
-      "cost": 15,
-      "damage": 10
+      "cost": 16.0,
+      "damage": 10.0
     },
     "attack_medium": {
-      "cost": 35,
-      "damage": 25
+      "cost": 30.0,
+      "damage": 19.0
     },
     "attack_strong": {
-      "cost": 50,
-      "damage": 45
+      "cost": 57.0,
+      "damage": 51.0
     }
   }
 }

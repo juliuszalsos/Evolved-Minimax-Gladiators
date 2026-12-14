@@ -31,8 +31,24 @@ def test_load_or_default_falls_back_when_file_missing(tmp_path):
     assert config.load_or_default(tmp_path / "nope.json") == config.DEFAULT_BALANCE
 
 
-def test_shipped_data_file_is_the_baseline():
-    assert config.load(config.DEFAULT_PATH) == config.DEFAULT_BALANCE
+def test_shipped_data_file_is_valid_and_used_in_play():
+    # The shipped file may contain evolved stats rather than the baseline.
+    b = config.load(config.DEFAULT_PATH)
+    assert config.load_or_default(config.DEFAULT_PATH) == b
+    assert set(b.archetypes) == set(Archetype)
+    for archetype in Archetype:
+        stats = b.stats(archetype)
+        assert stats.max_hp > 0 and stats.max_stamina > 0
+        assert stats.start_shield >= 0
+        assert stats.damage_multiplier > 0
+        s = GameState.new_game(archetype, archetype, balance=b)
+        assert s.fighters[0].stats == stats
+        assert s.fighters[0].hp == stats.max_hp
+        assert s.fighters[0].shield == stats.start_shield
+        assert s.fighters[0].stamina == stats.max_stamina
+    for action in (Action.ATTACK_WEAK, Action.ATTACK_MEDIUM, Action.ATTACK_STRONG):
+        assert b.attack_cost(action) > 0
+        assert b.attack_damage(action) > 0
 
 
 def test_bad_files_are_rejected():

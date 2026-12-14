@@ -11,6 +11,6 @@ media/
 .idea/
 .vscode/
 .DS_Store
-
+paper.json
 # GA run output (logs, checkpoints, charts). data/archetypes.json is tracked.
 runs/

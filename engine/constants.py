@@ -29,12 +29,14 @@ ALLOW_OVEREXERTION = True
 MAX_TURNS = 100          # at the cap, higher Effective HP % wins (rules.winner)
 
 # Anti-stall "crowd" rule. Off by default; the game turns it on for human
-# games on Medium and Hard (GameState.anti_stall). Once this many turns pass
-# with no damage dealt, the crowd closes in: after every further quiet turn
-# both arena walls move one tile inward, until the arena is ARENA_MIN_WIDTH
+# games on Medium and Hard (GameState.anti_stall). Five full rounds without
+# damage trigger the crowd: quiet_turns counts individual fighter turns,
+# so five rounds equal ten fighter turns. Walls move only at the end of
+# fighter 1's turn, including any bonus action, once per full quiet round.
+# Both arena walls move one tile inward, until the arena is ARENA_MIN_WIDTH
 # tiles wide (then nobody can stay out of heavy-attack range). The walls stop
 # while someone keeps landing hits, but never move back out.
-ANTI_STALL_QUIET_TURNS = 6
+ANTI_STALL_QUIET_TURNS = 10
 ARENA_MIN_WIDTH = 3
 
 # --------------------------------------------------------------------------

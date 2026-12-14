@@ -53,13 +53,44 @@ def test_arena_never_shrinks_when_rule_is_off(make_state):
 
 
 def test_walls_start_moving_after_the_quiet_turns():
-    s = quiet_crowd_game((5, 9), c.ANTI_STALL_QUIET_TURNS - 2)
-    s = apply_action(s, Action.SLEEP)                 # quiet 5: nothing yet
+    s = quiet_crowd_game((5, 9), 0)
+    assert c.ANTI_STALL_QUIET_TURNS == 10  # five full rounds
+    s = sleep_turns(s, 8)                    # four complete rounds
     assert (s.arena_lo, s.arena_hi) == (0, 14)
-    s = apply_action(s, Action.SLEEP)                 # quiet 6: walls move
+    s = apply_action(s, Action.SLEEP)        # player finishes round five
+    assert (s.arena_lo, s.arena_hi) == (0, 14)
+    s = apply_action(s, Action.SLEEP)        # AI finishes round five
     assert (s.arena_lo, s.arena_hi) == (1, 13)
-    s = apply_action(s, Action.SLEEP)
+    s = apply_action(s, Action.SLEEP)        # player cannot shrink walls
+    assert (s.arena_lo, s.arena_hi) == (1, 13)
+    s = apply_action(s, Action.SLEEP)        # next complete quiet round
     assert (s.arena_lo, s.arena_hi) == (2, 12)
+
+
+@pytest.mark.parametrize("attacker", [0, 1])
+def test_hit_round_does_not_count_toward_five_quiet_rounds(attacker):
+    s = quiet_crowd_game((6, 7), 0)
+    # A hit by either fighter invalidates the entire round.
+    for idx in range(2):
+        s = apply_action(s, Action.ATTACK_WEAK if idx == attacker else Action.SLEEP)
+    s = sleep_turns(s, 8)
+    assert (s.arena_lo, s.arena_hi) == (0, 14)
+    s = apply_action(s, Action.SLEEP)
+    assert (s.arena_lo, s.arena_hi) == (0, 14)
+    s = apply_action(s, Action.SLEEP)
+    assert (s.arena_lo, s.arena_hi) == (1, 13)
+
+
+def test_walls_wait_for_ai_rogue_bonus_action():
+    s = quiet_crowd_game((5, 9), 8, ai=Archetype.ROGUE)
+    s.fighters[1].turns_taken = 2
+    s = apply_action(s, Action.SLEEP)        # player finishes
+    s = apply_action(s, Action.SLEEP)        # AI earns bonus action
+    assert s.bonus_phase and s.current_player == 1
+    assert (s.arena_lo, s.arena_hi) == (0, 14)
+    s = apply_action(s, Action.SLEEP)        # AI finishes the round
+    assert not s.bonus_phase and s.current_player == 0
+    assert (s.arena_lo, s.arena_hi) == (1, 13)
 
 
 def test_walls_stop_at_minimum_width_and_never_reopen():
@@ -79,8 +110,10 @@ def test_a_hit_stops_the_walls(make_state):
 
 
 def test_walls_push_fighters_inward():
-    s = quiet_crowd_game((0, 14), c.ANTI_STALL_QUIET_TURNS - 1)
-    s = apply_action(s, Action.SLEEP)
+    s = quiet_crowd_game((0, 14), c.ANTI_STALL_QUIET_TURNS - 2)
+    s = apply_action(s, Action.SLEEP)  # player finishes; no displacement
+    assert (s.fighters[0].position, s.fighters[1].position) == (0, 14)
+    s = apply_action(s, Action.SLEEP)  # AI finishes; both walls move
     assert (s.fighters[0].position, s.fighters[1].position) == (1, 13)
 
 

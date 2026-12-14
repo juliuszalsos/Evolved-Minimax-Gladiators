@@ -1,5 +1,11 @@
+
 # Python 3.10+
+
+# Testing
 pytest>=7
-matplotlib>=3.5   # GA charts (the GA still runs without it, just no PNGs)
-# Added later:
-# pygame       (graphical front end)
+
+# Genetic algorithm charts
+matplotlib>=3.5
+
+# Graphical user interface
+pygame-ce>=2.5

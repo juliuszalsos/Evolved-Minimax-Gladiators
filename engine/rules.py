@@ -20,11 +20,11 @@ the GA can tune them per match; attack ranges and lunge are fixed rules.
 Turn cap: a game that reaches MAX_TURNS is won by the fighter with the higher
 Effective HP percentage (see winner()).
 
-Anti-stall (only when state.anti_stall): state.quiet_turns counts turns
-completed since anyone took damage. From ANTI_STALL_QUIET_TURNS on, each
-quiet turn moves both arena walls one tile inward (down to ARENA_MIN_WIDTH
-tiles). Fighters caught by a wall are pushed inward. All movement rules use
-the current walls (state.arena_lo..arena_hi) as the board edges.
+Anti-stall (only when state.anti_stall): state.quiet_turns counts individual
+fighter turns completed since anyone took damage. From ANTI_STALL_QUIET_TURNS
+on, walls move one tile inward only at the end of fighter 1's turn (a full
+round), down to ARENA_MIN_WIDTH tiles. Fighters caught by a wall are pushed
+inward. All movement rules use the current walls as the board edges.
 
 Stamina rule (overexertion): an action is allowed whenever the fighter has any
 stamina left, even if it costs more. Stamina is floored at 0, so the fighter
@@ -260,7 +260,9 @@ def _shrink_arena(state: GameState) -> None:
 
 def _end_turn(state: GameState) -> None:
     state.quiet_turns += 1          # a hit this turn set it to -1, so it ends at 0
-    if state.crowd_closing_in:
+    # Fighter 1 finishes the round. Bonus actions finish before _end_turn runs.
+    # Never shrink between the human's turn and the AI's turn.
+    if state.current_player == 1 and state.crowd_closing_in:
         _shrink_arena(state)
     state.active.turns_taken += 1
     state.current_player = 1 - state.current_player
